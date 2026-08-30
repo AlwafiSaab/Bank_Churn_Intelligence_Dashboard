@@ -4,6 +4,9 @@ import joblib
 import shap
 import matplotlib.pyplot as plt
 import xgboost
+from datetime import datetime, timezone
+import json
+from pathlib import Path
 
 # --- PAGE CONFIG ---
 st.set_page_config(
@@ -33,7 +36,7 @@ X_test, df = load_data()
 
 # SECTION 0 — CUSTOM DATA INPUT
 # ================================
-# upload their own customer file, and score it with the same model.
+
 REQUIRED_COLUMNS = [
     'CreditScore', 'Geography', 'Gender', 'Age',
     'Tenure', 'Balance', 'NumOfProducts',
@@ -142,10 +145,33 @@ def calculate_revenue_at_risk(high_risk_count, clv, retention_cost, success_rate
     expected_recovery_rate = success_rate / 100
     return high_risk_count * net_customer_value * expected_recovery_rate
 
+
+# --- AUDIT LOGGING FOR GOVERNANCE ---
+def log_threshold_change(old_threshold, new_threshold, user_id="dashboard_user"):
+    """Log threshold changes for audit and governance tracking."""
+    if old_threshold == new_threshold:
+        return
+    
+    log_entry = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "user_id": user_id,
+        "action": "risk_threshold_changed",
+        "old_threshold": round(old_threshold, 2),
+        "new_threshold": round(new_threshold, 2)
+    }
+    
+    log_file = Path("audit_governance_log.jsonl")
+    with log_file.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(log_entry) + "\n")
+
 # --- CALCULATE RISK ---
 X_test_scaled = scaler.transform(X_test)
 df_test = df.loc[X_test.index].copy()
 df_test['churn_probability'] = model.predict_proba(X_test_scaled)[:, 1]
+
+# Initialize session state for audit logging
+if "previous_threshold" not in st.session_state:
+    st.session_state.previous_threshold = 0.7
 
 st.title("🏦 Bank Churn Intelligence Dashboard")
 st.caption("Identifying at-risk customers before they leave")
@@ -154,6 +180,11 @@ st.divider()
 with st.sidebar:
     st.header("🎛️ Controls")
     threshold = st.slider("Risk Threshold", 0.5, 0.95, 0.7, step=0.01)
+    
+    # Log threshold changes
+    if threshold != st.session_state.previous_threshold:
+        log_threshold_change(st.session_state.previous_threshold, threshold)
+        st.session_state.previous_threshold = threshold
     geo = st.multiselect(
         "Filter by Geography",
         options=sorted(df_test['Geography'].dropna().unique())
@@ -311,3 +342,37 @@ with plt.style.context('dark_background'):
     )
     st.pyplot(fig, width="stretch")
     plt.close(fig)
+
+# ================================
+# SECTION 4 — AUDIT & GOVERNANCE
+# ================================
+st.divider()
+with st.expander("📋 Model Governance & Audit Log"):
+    st.subheader("Model Governance")
+    governance_info = {
+        "Model Name": "XGBoost Bank Churn Classifier",
+        "Purpose": "Identify customers with elevated churn risk",
+        "Decision Type": "Decision support only",
+        "Recommended Review": "Human review required before retention action",
+        "Known Limitation": "Predictions depend on data quality and historical customer behavior"
+    }
+    
+    for label, value in governance_info.items():
+        st.write(f"**{label}:** {value}")
+    
+    st.divider()
+    st.subheader("Threshold Change Audit Log")
+    
+    log_file = Path("audit_governance_log.jsonl")
+    if log_file.exists():
+        with log_file.open("r", encoding="utf-8") as f:
+            logs = [json.loads(line) for line in f if line.strip()]
+        
+        if logs:
+            audit_df = pd.DataFrame(logs)
+            st.dataframe(audit_df, width="stretch")
+            st.caption(f"Total threshold changes recorded: {len(audit_df)}")
+        else:
+            st.info("No threshold changes logged yet.")
+    else:
+        st.info("Audit log will be created when the threshold is first adjusted.")
