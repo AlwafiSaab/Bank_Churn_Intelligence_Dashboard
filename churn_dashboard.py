@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
+BASE_DIR = Path(__file__).resolve().parent
+
 # --- PAGE CONFIG ---
 st.set_page_config(
     page_title="Intelligence Dashboard",
@@ -19,14 +21,14 @@ st.set_page_config(
 @st.cache_resource
 def load_model_and_scaler():
     model = xgboost.XGBClassifier()
-    model.load_model('xgb_model.json')
-    scaler = joblib.load('scaler.pkl')
+    model.load_model(str(BASE_DIR / 'xgb_model.json'))
+    scaler = joblib.load(BASE_DIR / 'scaler.pkl')
     return model, scaler
 
 @st.cache_data
 def load_data():
-    X_test = joblib.load('X_test.pkl')
-    df = joblib.load('df_with_scores.pkl')
+    X_test = joblib.load(BASE_DIR / 'X_test.pkl')
+    df = joblib.load(BASE_DIR / 'df_with_scores.pkl')
     return X_test, df
 
 model, scaler = load_model_and_scaler()
@@ -160,7 +162,7 @@ def log_threshold_change(old_threshold, new_threshold, user_id="dashboard_user")
         "new_threshold": round(new_threshold, 2)
     }
     
-    log_file = Path("audit_governance_log.jsonl")
+    log_file = BASE_DIR / "audit_governance_log.jsonl"
     with log_file.open("a", encoding="utf-8") as f:
         f.write(json.dumps(log_entry) + "\n")
 
@@ -324,7 +326,7 @@ st.caption("Factors Most Associated with Churn Risk")
 @st.cache_data
 def compute_shap(_model, _X_test_scaled):
     explainer = shap.TreeExplainer(_model)
-    return explainer.shap_values(_X_test_scaled)
+    return explainer(_X_test_scaled).values
 
 shap_values = compute_shap(model, X_test_scaled)
 
@@ -363,7 +365,7 @@ with st.expander("📋 Model Governance & Audit Log"):
     st.divider()
     st.subheader("Threshold Change Audit Log")
     
-    log_file = Path("audit_governance_log.jsonl")
+    log_file = BASE_DIR / "audit_governance_log.jsonl"
     if log_file.exists():
         with log_file.open("r", encoding="utf-8") as f:
             logs = [json.loads(line) for line in f if line.strip()]
