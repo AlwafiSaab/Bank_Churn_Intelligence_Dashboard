@@ -2,7 +2,8 @@ import streamlit as st
 import pandas as pd
 import joblib
 import shap
-import matplotlib.pyplot as plt
+import numpy as np
+import plotly.graph_objects as go
 import xgboost
 from datetime import datetime, timezone
 import json
@@ -330,20 +331,33 @@ def compute_shap(_model, _X_test_scaled):
 
 shap_values = compute_shap(model, X_test_scaled)
 
-with plt.style.context('dark_background'):
-    fig, ax = plt.subplots(figsize=(4, 1))
-    fig.patch.set_facecolor('#0E1117')
-    ax.set_facecolor('#0E1117')
-    plt.sca(ax)
-    shap.summary_plot(
-        shap_values,
-        X_test,
-        plot_type="bar",
-        max_display=8,
-        show=False
+mean_abs_shap = np.abs(shap_values).mean(axis=0)
+top_indices = np.argsort(mean_abs_shap)[-8:]
+top_labels = [str(X_test.columns[index]) for index in top_indices]
+top_values = mean_abs_shap[top_indices]
+
+fig = go.Figure(
+    go.Bar(
+        x=top_values,
+        y=top_labels,
+        orientation="h",
+        marker_color="#2E9AFE",
     )
-    st.pyplot(fig, width="stretch")
-    plt.close(fig)
+)
+fig.update_layout(
+    paper_bgcolor="#0E1117",
+    plot_bgcolor="#0E1117",
+    font_color="#FFFFFF",
+    height=420,
+    margin=dict(l=120, r=20, t=20, b=40),
+    xaxis=dict(
+        title="mean(|SHAP value|)",
+        gridcolor="#334155",
+        zeroline=False,
+    ),
+    yaxis=dict(autorange="reversed"),
+)
+st.plotly_chart(fig, width="stretch")
 
 # ================================
 # SECTION 4 — AUDIT & GOVERNANCE
